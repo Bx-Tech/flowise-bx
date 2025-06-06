@@ -796,23 +796,43 @@ export const formatDataGridRows = (rows) => {
 }
 
 export const setLocalStorageChatflow = (chatflowid, chatId, saveObj = {}) => {
-    const chatDetails = localStorage.getItem(`${chatflowid}_INTERNAL`)
-    const obj = { ...saveObj }
-    if (chatId) obj.chatId = chatId
+    const MAX_HISTORY = 30;
+    const MAX_BYTES = 2000; // 2 KB limit for safety
 
-    if (!chatDetails) {
-        localStorage.setItem(`${chatflowid}_INTERNAL`, JSON.stringify(obj))
-    } else {
-        try {
-            const parsedChatDetails = JSON.parse(chatDetails)
-            localStorage.setItem(`${chatflowid}_INTERNAL`, JSON.stringify({ ...parsedChatDetails, ...obj }))
-        } catch (e) {
-            const chatId = chatDetails
-            obj.chatId = chatId
-            localStorage.setItem(`${chatflowid}_INTERNAL`, JSON.stringify(obj))
-        }
+    const obj = { ...saveObj };
+    if (chatId) obj.chatId = chatId;
+
+    // Trim chatHistory and remove large fields
+    if (obj.chatHistory && Array.isArray(obj.chatHistory)) {
+        obj.chatHistory = obj.chatHistory
+            .slice(-MAX_HISTORY)
+            .map(msg => {
+                const { agentReasoning, sourceDocuments, artifacts, ...rest } = msg;
+                return rest;
+            });
     }
-}
+
+    const jsonStr = JSON.stringify(obj);
+    const byteSize = new Blob([jsonStr]).size;
+
+    if (byteSize > MAX_BYTES) {
+        console.warn(`[SAM] Skipped saving oversized chatflow state to localStorage (${byteSize} bytes)`);
+        return;
+    }
+
+    try {
+        const chatDetails = localStorage.getItem(`${chatflowid}_INTERNAL`);
+        if (chatDetails) {
+            const parsed = JSON.parse(chatDetails);
+            localStorage.setItem(`${chatflowid}_INTERNAL`, JSON.stringify({ ...parsed, ...obj }));
+        } else {
+            localStorage.setItem(`${chatflowid}_INTERNAL`, jsonStr);
+        }
+    } catch (e) {
+        console.error(`[SAM] Failed to parse localStorage or save fallback chatId:`, e);
+        localStorage.setItem(`${chatflowid}_INTERNAL`, JSON.stringify({ chatId }));
+    }
+};
 
 export const getLocalStorageChatflow = (chatflowid) => {
     const chatDetails = localStorage.getItem(`${chatflowid}_INTERNAL`)
